@@ -1,0 +1,12 @@
+# Godot
+.godot/
+export_credentials.cfg
+android/
+# Builds
+build/
+*.apk
+*.aab
+*.idsig
+# Clés de signature : ne jamais les mettre dans le dépôt !
+*.keystore
+*.jks

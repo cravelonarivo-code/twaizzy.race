@@ -169,6 +169,12 @@ func _process(_dt: float) -> void:
 		race.auto.pace = float(args["pace"])
 	if race and race.car and args.has("autotest") and _frames % 600 == 0:
 		print("t=%.1f s=%.0f/%.0f v=%.0f km/h rapport=%s pen=%.0f dmg=%.2f" % [race.race_time, race.car_s, race.b.finish_s, race.car.speed_kmh, race.car.gear_label(), race.penalty, race.car.total_damage()])
+		print("  perf: draw=%d objets=%d prims=%dk process=%.2fms physique=%.2fms" % [
+			Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+			Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
+			int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000.0),
+			Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+			Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0])
 	if _shot_dir != "" and not _shot_times.is_empty():
 		var t := race.race_time + (3.0 if race.state >= Race.State.RACING else 0.0) if race else _frames / 60.0
 		if race and race.state == Race.State.LOADING:

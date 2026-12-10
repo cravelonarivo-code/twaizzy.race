@@ -23,7 +23,12 @@ var settings := {
 	"codriver_rate": 1.15,
 	"quality": 1,
 	"show_notes": true,
+	"show_fps": false,
 }
+
+## Hauteur de rendu 3D visée (pixels) pour chaque qualité : Basse, Moyenne, Haute.
+## L'interface reste toujours nette ; seule la 3D est calculée en plus petit.
+const RENDER_HEIGHT := [520.0, 720.0, 960.0]
 
 var progress := {
 	"unlocked": 1,
@@ -40,6 +45,9 @@ func _ready() -> void:
 	_setup_input()
 	load_game()
 	apply_audio()
+	Engine.max_fps = 60
+	get_viewport().size_changed.connect(apply_graphics)
+	apply_graphics()
 
 
 # ---------------------------------------------------------------- entrées
@@ -117,7 +125,24 @@ func set_setting(key: String, value) -> void:
 	save_game()
 	if key.ends_with("volume"):
 		apply_audio()
+	if key == "quality":
+		apply_graphics()
 	settings_changed.emit()
+
+
+func quality() -> int:
+	return clampi(int(settings["quality"]), 0, 2)
+
+
+func apply_graphics() -> void:
+	var vp := get_viewport()
+	var q := quality()
+	var h := float(vp.get_visible_rect().size.y)
+	var win_h := float(DisplayServer.window_get_size().y) if DisplayServer.get_name() != "headless" else h
+	var scale := clampf(RENDER_HEIGHT[q] / maxf(win_h, 1.0), 0.4, 1.0)
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	vp.scaling_3d_scale = scale
+	vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][q]
 
 
 func apply_audio() -> void:

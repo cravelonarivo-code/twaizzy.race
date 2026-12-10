@@ -74,7 +74,7 @@ func _ready() -> void:
 func _build() -> void:
 	var t0 := Time.get_ticks_msec()
 	var rally: Dictionary = RallyData.RALLIES[rally_index]
-	var quality := int(Game.settings["quality"])
+	var quality := Game.quality()
 	var wet := String(stage["weather"]) == "rain"
 	b = StageBuilder.new()
 	b.build(stage, float(rally["difficulty"]))
@@ -123,6 +123,24 @@ func _build() -> void:
 		hud.show_message("Voix du copilote indisponible : notes affichées à l'écran", UiKit.MUTED, 3.0)
 
 
+var _no_tilt_time := 0.0
+
+
+## Si la direction à l'inclinaison est choisie mais qu'aucun capteur ne répond,
+## on passe aux flèches à l'écran pour que la voiture reste pilotable.
+func _check_tilt_sensor(dt: float) -> void:
+	if test_autopilot or hud.touch.force_buttons or not OS.has_feature("mobile"):
+		return
+	if String(Game.settings["steer_mode"]) != "tilt" or input.has_tilt:
+		_no_tilt_time = 0.0
+		return
+	_no_tilt_time += dt
+	if _no_tilt_time > 1.0:
+		hud.touch.force_buttons = true
+		hud.touch.relayout()
+		hud.show_message("Capteur d'inclinaison introuvable : direction avec les flèches", UiKit.BAD, 4.0)
+
+
 func _physics_process(dt: float) -> void:
 	if state == State.LOADING or not car:
 		return
@@ -140,6 +158,7 @@ func _physics_process(dt: float) -> void:
 				last_count = -1
 		State.COUNTDOWN:
 			car.controls_enabled = false
+			_check_tilt_sensor(dt)
 			timer -= dt
 			var n := int(ceil(timer))
 			if n != last_count and n > 0:

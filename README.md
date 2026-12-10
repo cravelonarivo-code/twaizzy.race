@@ -113,6 +113,15 @@ Le jeu les utilise automatiquement **si tous** sont présents :
 
 Enregistrer chaque mot court, sans blanc au début ni à la fin.
 
+## Problèmes fréquents
+
+- **La voiture ne tourne pas quand on penche le téléphone** : les capteurs doivent être activés dans
+  `project.godot` (`input_devices/sensors/enable_accelerometer` et `enable_gravity`, désactivés par défaut
+  depuis Godot 4.4). Si le téléphone n'a pas de capteur, le jeu passe tout seul aux flèches à l'écran.
+  Dans Réglages, « Calibrer » puis vérifier que le curseur suit l'inclinaison (sinon « Inverser »).
+- **Le jeu saccade** : Réglages → Qualité graphique → Basse (la 3D est calculée en plus petite résolution,
+  sans ombres ni herbe). « Afficher les FPS » indique le nombre d'images par seconde (60 = parfait).
+
 ## Tests automatiques
 
 Le jeu contient un pilote automatique pour tester les spéciales sans téléphone :

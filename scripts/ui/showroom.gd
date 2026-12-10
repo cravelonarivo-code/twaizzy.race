@@ -11,31 +11,41 @@ var we: WorldEnvironment
 
 
 func _ready() -> void:
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.10, 0.12, 0.22)
-	sky_mat.sky_horizon_color = Color(0.85, 0.48, 0.30)
-	sky_mat.ground_horizon_color = Color(0.85, 0.48, 0.30)
-	sky_mat.ground_bottom_color = Color(0.1, 0.08, 0.08)
+	var sky_mat := ShaderMaterial.new()
+	sky_mat.shader = load("res://shaders/sky.gdshader")
+	sky_mat.set_shader_parameter("top_color", Color(0.12, 0.15, 0.36))
+	sky_mat.set_shader_parameter("horizon_color", Color(0.98, 0.56, 0.32))
+	sky_mat.set_shader_parameter("ground_color", Color(0.2, 0.14, 0.12))
+	sky_mat.set_shader_parameter("sun_tint", Color(1.0, 0.66, 0.4))
+	sky_mat.set_shader_parameter("sun_glow", 0.8)
+	sky_mat.set_shader_parameter("cloud_cover", 0.5)
+	sky_mat.set_shader_parameter("cloud_light", Color(1.0, 0.72, 0.52))
+	sky_mat.set_shader_parameter("cloud_dark", Color(0.36, 0.3, 0.42))
+	sky_mat.set_shader_parameter("noise_tex", TexKit.noise())
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
+	sky.radiance_size = Sky.RADIANCE_SIZE_64
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.9
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.ambient_light_energy = 0.7
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.0
+	env.tonemap_white = 6.0
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_light_color = Color(0.55, 0.38, 0.32)
-	env.fog_depth_begin = 20.0
-	env.fog_depth_end = 140.0
+	env.fog_light_color = Color(0.85, 0.52, 0.38)
+	env.fog_depth_begin = 25.0
+	env.fog_depth_end = 160.0
+	env.fog_sky_affect = 0.15
 	we = WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 	light = DirectionalLight3D.new()
-	light.rotation_degrees = Vector3(-35, -40, 0)
-	light.light_color = Color(1.0, 0.82, 0.68)
-	light.light_energy = 1.3
+	light.rotation_degrees = Vector3(-22, -40, 0)
+	light.light_color = Color(1.0, 0.74, 0.55)
+	light.light_energy = 1.8
 	light.shadow_enabled = true
 	add_child(light)
 	var fill := OmniLight3D.new()
@@ -60,7 +70,7 @@ func _ready() -> void:
 	k.add_primitive(ring, Transform3D(Basis(), Vector3(0, -0.06, 0)), UiKit.ACCENT)
 	var ground := PlaneMesh.new()
 	ground.size = Vector2(400, 400)
-	k.add_primitive(ground, Transform3D(Basis(), Vector3(0, -0.1, 0)), Color(0.22, 0.2, 0.18))
+	k.add_primitive(ground, Transform3D(Basis(), Vector3(0, -0.1, 0)), Color(0.15, 0.17, 0.1))
 	# Sapins autour
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
@@ -68,13 +78,8 @@ func _ready() -> void:
 		var a := rng.randf() * TAU
 		var d := rng.randf_range(14.0, 60.0)
 		var sc := rng.randf_range(1.2, 2.6)
-		var tr := Transform3D(Basis().scaled(Vector3(sc, sc, sc)), Vector3(cos(a) * d, -0.1, sin(a) * d))
-		var cone := CylinderMesh.new()
-		cone.top_radius = 0.0
-		cone.bottom_radius = 1.4
-		cone.height = 4.5
-		cone.radial_segments = 6
-		k.add_primitive(cone, tr * Transform3D(Basis(), Vector3(0, 2.8, 0)), Color(0.12, 0.2, 0.12))
+		var tr := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc, sc)), Vector3(cos(a) * d, -0.3, sin(a) * d))
+		k.add_pine(tr, false, false)
 	var mi := MeshInstance3D.new()
 	mi.mesh = k.commit(MeshKit.vertex_color_material(0.85))
 	add_child(mi)

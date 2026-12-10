@@ -12,6 +12,8 @@ signal abandon_pressed
 
 var root: Control
 var time_label: Label
+var fps_label: Label
+var _fps_timer := 0.0
 var penalty_label: Label
 var speed_label: Label
 var gear_label: Label
@@ -73,6 +75,8 @@ func _build_top() -> void:
 	top_left.add_child(penalty_label)
 	damage_label = UiKit.label("", 22, UiKit.MUTED, 6)
 	top_left.add_child(damage_label)
+	fps_label = UiKit.label("", 20, UiKit.MUTED, 6)
+	top_left.add_child(fps_label)
 	# Progression de la spéciale
 	progress = StageProgress.new()
 	progress.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
@@ -297,6 +301,10 @@ func update_hud(car: RallyCar, t: float, penalty: float, s_frac: float, splits: 
 
 
 func _process(dt: float) -> void:
+	_fps_timer -= dt
+	if _fps_timer <= 0.0:
+		_fps_timer = 0.5
+		fps_label.text = ("%d FPS" % Engine.get_frames_per_second()) if bool(Game.settings["show_fps"]) else ""
 	if _msg_timer > 0.0:
 		_msg_timer -= dt
 		if _msg_timer <= 0.0:

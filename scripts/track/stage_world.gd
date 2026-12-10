@@ -12,6 +12,7 @@ var wet := false
 var quality := 1
 var noise_tex: NoiseTexture2D
 var props_mat: StandardMaterial3D
+var grass_mat: StandardMaterial3D
 var obstacles: StaticBody3D
 var _rng := RandomNumberGenerator.new()
 var _instances := {}  # clé de bloc -> { type -> [transforms, couleurs] }
@@ -24,15 +25,11 @@ func build(builder: StageBuilder, p_theme: String, p_wet: bool, p_quality: int) 
 	wet = p_wet
 	quality = p_quality
 	_rng.seed = int(b.stage["seed"]) * 31 + 7
-	noise_tex = NoiseTexture2D.new()
-	noise_tex.width = 256
-	noise_tex.height = 256
-	noise_tex.seamless = true
-	var fn := FastNoiseLite.new()
-	fn.frequency = 0.02
-	fn.fractal_octaves = 3
-	noise_tex.noise = fn
+	noise_tex = TexKit.noise()
 	props_mat = MeshKit.vertex_color_material(0.9)
+	grass_mat = MeshKit.vertex_color_material(1.0)
+	grass_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	grass_mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	obstacles = StaticBody3D.new()
 	obstacles.name = "Obstacles"
 	obstacles.set_meta("surface", "obstacle")
@@ -42,6 +39,7 @@ func build(builder: StageBuilder, p_theme: String, p_wet: bool, p_quality: int) 
 	_make_prop_meshes()
 	_place_trees()
 	_place_roadside()
+	_place_grass()
 	_place_landmarks()
 	_flush_instances()
 	_build_far_mountains()
@@ -53,6 +51,7 @@ func _road_material() -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/road.gdshader")
 	m.set_shader_parameter("noise_tex", noise_tex)
+	m.set_shader_parameter("detail_tex", TexKit.detail())
 	m.set_shader_parameter("wetness", 0.85 if wet else 0.0)
 	match b.surface:
 		"tarmac":
@@ -61,6 +60,7 @@ func _road_material() -> ShaderMaterial:
 			m.set_shader_parameter("rut_color", Color(0.17, 0.17, 0.18))
 			m.set_shader_parameter("rut_strength", 0.35)
 			m.set_shader_parameter("lines", 1.0)
+			m.set_shader_parameter("pebbles", 0.45)
 			m.set_shader_parameter("shoulder_color", Color(0.42, 0.39, 0.32))
 			m.set_shader_parameter("roughness_base", 0.75)
 		"snow":
@@ -70,6 +70,7 @@ func _road_material() -> ShaderMaterial:
 			m.set_shader_parameter("rut_strength", 0.9)
 			m.set_shader_parameter("shoulder_color", Color(0.95, 0.97, 1.0))
 			m.set_shader_parameter("roughness_base", 0.7)
+			m.set_shader_parameter("pebbles", 0.5)
 		_:
 			if theme == "volcans":
 				m.set_shader_parameter("base_color", Color(0.30, 0.27, 0.26))
@@ -89,6 +90,7 @@ func _terrain_material() -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/terrain.gdshader")
 	m.set_shader_parameter("noise_tex", noise_tex)
+	m.set_shader_parameter("detail_tex", TexKit.detail())
 	m.set_shader_parameter("wetness", 0.6 if wet else 0.0)
 	if b.surface == "snow":
 		m.set_shader_parameter("snow_cover", 1.0)
@@ -96,11 +98,13 @@ func _terrain_material() -> ShaderMaterial:
 	elif theme == "volcans":
 		m.set_shader_parameter("grass_a", Color(0.20, 0.19, 0.18))
 		m.set_shader_parameter("grass_b", Color(0.28, 0.30, 0.18))
+		m.set_shader_parameter("grass_dry", Color(0.30, 0.27, 0.22))
 		m.set_shader_parameter("dirt", Color(0.16, 0.14, 0.13))
 		m.set_shader_parameter("rock", Color(0.12, 0.11, 0.11))
 	elif b.surface == "tarmac":
-		m.set_shader_parameter("grass_a", Color(0.24, 0.40, 0.15))
-		m.set_shader_parameter("grass_b", Color(0.34, 0.46, 0.19))
+		m.set_shader_parameter("grass_a", Color(0.16, 0.26, 0.09))
+		m.set_shader_parameter("grass_b", Color(0.26, 0.34, 0.13))
+		m.set_shader_parameter("dry_amount", 0.2)
 		m.set_shader_parameter("rock", Color(0.52, 0.50, 0.47))
 	return m
 
@@ -248,43 +252,45 @@ func _build_terrain() -> void:
 # ---------------------------------------------------------------- objets
 
 func _make_prop_meshes() -> void:
-	var trunk := Color(0.35, 0.24, 0.15)
-	var leaf := Color(0.16, 0.32, 0.14)
+	var trunk := Color(0.30, 0.21, 0.14)
 	var snow := b.surface == "snow"
+	var volc := theme == "volcans"
+	# Sapin détaillé (près) et simplifié (loin)
+	_meshes["pine"] = _pine_mesh(false, false)
+	_meshes["pine_far"] = _pine_mesh(false, true)
 	if snow:
-		leaf = Color(0.80, 0.86, 0.88)
-	# Sapin
+		_meshes["pine2"] = _pine_mesh(true, false)
+		_meshes["pine2_far"] = _pine_mesh(true, true)
+	# Feuillu : plusieurs touffes de feuillage
 	var k := MeshKit.new()
-	k.add_primitive(_cyl(0.16, 0.2, 1.4, 5), Transform3D(Basis(), Vector3(0, 0.7, 0)), trunk)
-	k.add_primitive(_cyl(0.0, 1.7, 2.6, 6), Transform3D(Basis(), Vector3(0, 2.3, 0)), leaf)
-	k.add_primitive(_cyl(0.0, 1.3, 2.2, 6), Transform3D(Basis(), Vector3(0, 3.6, 0)), leaf * 1.08)
-	k.add_primitive(_cyl(0.0, 0.85, 1.9, 6), Transform3D(Basis(), Vector3(0, 4.8, 0)), leaf * 1.15)
-	_meshes["pine"] = k.commit(props_mat)
-	if snow:
-		# Sapin enneigé : base verte et sommets blancs
-		k = MeshKit.new()
-		k.add_primitive(_cyl(0.16, 0.2, 1.4, 5), Transform3D(Basis(), Vector3(0, 0.7, 0)), trunk)
-		k.add_primitive(_cyl(0.0, 1.7, 2.6, 6), Transform3D(Basis(), Vector3(0, 2.3, 0)), Color(0.18, 0.30, 0.20))
-		k.add_primitive(_cyl(0.0, 1.3, 2.2, 6), Transform3D(Basis(), Vector3(0, 3.6, 0)), Color(0.85, 0.9, 0.93))
-		k.add_primitive(_cyl(0.0, 0.85, 1.9, 6), Transform3D(Basis(), Vector3(0, 4.8, 0)), Color(0.95, 0.97, 1.0))
-		_meshes["pine2"] = k.commit(props_mat)
-	# Feuillu
-	k = MeshKit.new()
-	k.add_primitive(_cyl(0.17, 0.24, 2.2, 5), Transform3D(Basis(), Vector3(0, 1.1, 0)), trunk)
-	k.add_primitive(_sphere(1.7, 6, 4), Transform3D(Basis(), Vector3(0, 3.2, 0)), Color(0.22, 0.42, 0.16))
-	k.add_primitive(_sphere(1.2, 6, 4), Transform3D(Basis(), Vector3(0.6, 4.2, 0.3)), Color(0.26, 0.47, 0.18))
+	k.add_primitive(_cyl(0.15, 0.24, 2.6, 6), Transform3D(Basis(), Vector3(0, 1.3, 0)), trunk)
+	k.add_primitive(_cyl(0.05, 0.1, 1.4, 4), Transform3D(Basis(Vector3.FORWARD, 0.7), Vector3(0.45, 2.6, 0)), trunk)
+	var lc := [Color(0.17, 0.33, 0.11), Color(0.21, 0.38, 0.13), Color(0.25, 0.42, 0.15), Color(0.19, 0.36, 0.12), Color(0.28, 0.45, 0.17)]
+	var blobs := [Vector3(0, 3.3, 0), Vector3(0.9, 3.0, 0.4), Vector3(-0.8, 3.1, -0.3), Vector3(0.2, 4.2, -0.5), Vector3(-0.1, 3.9, 0.8)]
+	var radii := [1.45, 1.05, 1.0, 1.0, 0.9]
+	for i in blobs.size():
+		k.add_primitive(_sphere(radii[i], 7, 5), Transform3D(Basis(), blobs[i]), lc[i])
 	_meshes["leafy"] = k.commit(props_mat)
-	# Rocher
 	k = MeshKit.new()
-	var rock_c := Color(0.5, 0.48, 0.45)
-	if theme == "volcans":
-		rock_c = Color(0.16, 0.15, 0.15)
-	k.add_primitive(_sphere(1.0, 5, 3), Transform3D(Basis(), Vector3(0, 0.25, 0)), rock_c)
-	_meshes["rock"] = k.commit(props_mat)
-	# Buisson
+	k.add_primitive(_cyl(0.15, 0.24, 2.6, 4), Transform3D(Basis(), Vector3(0, 1.3, 0)), trunk)
+	k.add_primitive(_sphere(1.9, 6, 4), Transform3D(Basis(), Vector3(0, 3.5, 0)), Color(0.2, 0.37, 0.13))
+	_meshes["leafy_far"] = k.commit(props_mat)
+	# Rocher facetté
+	var rock_c := Color(0.48, 0.46, 0.43)
+	if volc:
+		rock_c = Color(0.17, 0.16, 0.16)
+	elif snow:
+		rock_c = Color(0.42, 0.42, 0.45)
+	_meshes["rock"] = _rock_mesh(rock_c, 11)
+	# Buisson : trois boules
 	k = MeshKit.new()
-	k.add_primitive(_sphere(0.8, 5, 3), Transform3D(Basis(), Vector3(0, 0.35, 0)), Color(0.2, 0.36, 0.14))
+	k.add_primitive(_sphere(0.75, 6, 4), Transform3D(Basis(), Vector3(0, 0.35, 0)), Color(0.17, 0.31, 0.11))
+	k.add_primitive(_sphere(0.55, 6, 4), Transform3D(Basis(), Vector3(0.6, 0.3, 0.2)), Color(0.21, 0.36, 0.13))
+	k.add_primitive(_sphere(0.5, 6, 4), Transform3D(Basis(), Vector3(-0.5, 0.28, -0.25)), Color(0.15, 0.28, 0.1))
 	_meshes["bush"] = k.commit(props_mat)
+	# Touffes d'herbe (et fleurs) au bord de la route
+	_meshes["grass"] = _grass_mesh(false)
+	_meshes["flowers"] = _grass_mesh(true)
 	# Congère
 	k = MeshKit.new()
 	k.add_primitive(_sphere(1.0, 8, 5), Transform3D(Basis(), Vector3(0, 0.0, 0)), Color(0.88, 0.92, 0.98))
@@ -312,6 +318,80 @@ func _make_prop_meshes() -> void:
 	_meshes["person"] = k.commit(props_mat)
 
 
+func _pine_mesh(snowy: bool, far: bool) -> ArrayMesh:
+	var k := MeshKit.new()
+	k.add_pine(Transform3D.IDENTITY, snowy, far)
+	return k.commit(props_mat)
+
+
+## Rocher : sphère grossière déformée, facettes à plat.
+func _rock_mesh(col: Color, seed_v: int) -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_v
+	var seg := 7
+	var rings := 4
+	var pts := {}
+	for j in rings + 1:
+		var v := float(j) / rings
+		var phi := v * PI
+		for i in seg:
+			var th := TAU * float(i) / seg
+			var rr := rng.randf_range(0.75, 1.15) if j > 0 and j < rings else 1.0
+			var p := Vector3(sin(phi) * cos(th) * rr, cos(phi) * 0.75 * rr, sin(phi) * sin(th) * rr)
+			pts[Vector2i(i, j)] = p + Vector3(0, 0.25, 0)
+	var k := MeshKit.new()
+	var center := Vector3(0, 0.25, 0)
+	for j in rings:
+		for i in seg:
+			var a: Vector3 = pts[Vector2i(i, j)]
+			var bb: Vector3 = pts[Vector2i((i + 1) % seg, j)]
+			var c: Vector3 = pts[Vector2i(i, j + 1)]
+			var d: Vector3 = pts[Vector2i((i + 1) % seg, j + 1)]
+			var t := rng.randf_range(0.85, 1.12)
+			var cc := Color(col.r * t, col.g * t, col.b * t)
+			if j > 0:
+				k.add_tri(a, bb, d, center, cc)
+			if j < rings - 1:
+				k.add_tri(a, d, c, center, cc)
+	return k.commit(props_mat)
+
+
+## Touffe d'herbe : brins pliés, sombres à la base et clairs au bout.
+func _grass_mesh(with_flowers: bool) -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5 if with_flowers else 3
+	var k := MeshKit.new()
+	var base_c := Color(0.1, 0.15, 0.05)
+	var tip_c := Color(0.36, 0.42, 0.17)
+	var up := Vector3.UP
+	var blades := 14
+	for i in blades:
+		var a := rng.randf() * TAU
+		var off := Vector3(cos(a), 0, sin(a)) * rng.randf_range(0.0, 0.4)
+		var dir := Vector3(cos(a + 1.3), 0, sin(a + 1.3))
+		var lean := Vector3(cos(a), 0, sin(a)) * rng.randf_range(0.08, 0.25)
+		var hgt := rng.randf_range(0.3, 0.6)
+		var w := 0.035
+		var b0 := off - dir * w
+		var b1 := off + dir * w
+		var m0 := off - dir * w * 0.7 + Vector3(0, hgt * 0.55, 0) + lean * 0.4
+		var m1 := off + dir * w * 0.7 + Vector3(0, hgt * 0.55, 0) + lean * 0.4
+		var tip := off + Vector3(0, hgt, 0) + lean
+		var mid_c := base_c.lerp(tip_c, 0.55)
+		k.add_raw_tri(b0, m1, b1, up, up, up, base_c, mid_c, base_c)
+		k.add_raw_tri(b0, m0, m1, up, up, up, base_c, mid_c, mid_c)
+		k.add_raw_tri(m0, tip, m1, up, up, up, mid_c, tip_c, mid_c)
+	if with_flowers:
+		var fcols := [Color(1.0, 0.85, 0.2), Color(0.95, 0.95, 1.0), Color(0.75, 0.45, 0.95)]
+		for i in 4:
+			var a := rng.randf() * TAU
+			var c: Vector3 = Vector3(cos(a), 0, sin(a)) * rng.randf_range(0.05, 0.3) + Vector3(0, rng.randf_range(0.35, 0.55), 0)
+			var fc: Color = fcols[rng.randi() % fcols.size()]
+			var s := 0.06
+			k.add_raw_tri(c + Vector3(-s, 0, -s), c + Vector3(0, 0, s), c + Vector3(s, 0, -s), up, up, up, fc, fc, fc)
+	return k.commit(grass_mat)
+
+
 func _cyl(top: float, bottom: float, h: float, seg: int) -> CylinderMesh:
 	var c := CylinderMesh.new()
 	c.top_radius = top
@@ -331,8 +411,8 @@ func _sphere(r: float, seg: int, rings: int) -> SphereMesh:
 	return s
 
 
-func _add_instance(type: String, xf: Transform3D, color := Color(1, 1, 1)) -> void:
-	var key := Vector2i(int(floor(xf.origin.x / CHUNK)), int(floor(xf.origin.z / CHUNK)))
+func _add_instance(type: String, xf: Transform3D, color := Color(1, 1, 1), chunk := CHUNK) -> void:
+	var key := Vector3i(int(floor(xf.origin.x / chunk)), int(floor(xf.origin.z / chunk)), int(chunk))
 	if not _instances.has(key):
 		_instances[key] = {}
 	var d: Dictionary = _instances[key]
@@ -343,28 +423,72 @@ func _add_instance(type: String, xf: Transform3D, color := Color(1, 1, 1)) -> vo
 
 
 func _flush_instances() -> void:
-	var ranges := {"pine": 420.0, "pine2": 420.0, "leafy": 420.0, "rock": 250.0, "bush": 160.0, "snowbank": 220.0, "post": 200.0, "person": 160.0}
+	var ranges := {"pine": 420.0, "pine2": 420.0, "leafy": 420.0, "rock": 250.0, "bush": 160.0, "snowbank": 220.0, "post": 200.0, "person": 160.0, "grass": 55.0, "flowers": 45.0}
 	if quality == 0:
 		for k in ranges.keys():
 			ranges[k] = ranges[k] * 0.7
+	elif quality == 2:
+		ranges["grass"] = 75.0
+		ranges["flowers"] = 60.0
+	# Arbres : modèle détaillé près de la caméra, simplifié au loin
+	var lod := {"pine": "pine_far", "pine2": "pine2_far", "leafy": "leafy_far"}
+	var lod_dist := 90.0 if quality == 0 else 130.0
 	for key in _instances.keys():
 		var d: Dictionary = _instances[key]
 		for type in d.keys():
 			var xfs: Array = d[type][0]
 			var cols: Array = d[type][1]
-			var mm := MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.use_colors = true
-			mm.mesh = _meshes[type]
-			mm.instance_count = xfs.size()
-			for i in xfs.size():
-				mm.set_instance_transform(i, xfs[i])
-				mm.set_instance_color(i, cols[i])
-			var mmi := MultiMeshInstance3D.new()
-			mmi.multimesh = mm
-			mmi.visibility_range_end = ranges.get(type, 300.0)
-			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			add_child(mmi)
+			if lod.has(type):
+				_make_mmi(_meshes[type], xfs, cols, 0.0, lod_dist)
+				_make_mmi(_meshes[lod[type]], xfs, cols, lod_dist, ranges.get(type, 300.0))
+			else:
+				_make_mmi(_meshes[type], xfs, cols, 0.0, ranges.get(type, 300.0))
+
+
+func _make_mmi(mesh: Mesh, xfs: Array, cols: Array, r_begin: float, r_end: float) -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = mesh
+	mm.instance_count = xfs.size()
+	for i in xfs.size():
+		mm.set_instance_transform(i, xfs[i])
+		mm.set_instance_color(i, cols[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.visibility_range_begin = r_begin
+	mmi.visibility_range_end = r_end
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+
+
+## Herbe et fleurs le long de la route (pas sur la neige).
+func _place_grass() -> void:
+	if quality == 0 or b.surface == "snow":
+		return
+	var per_side := 5 if quality == 1 else 9
+	var hw := b.half_width
+	var volc := theme == "volcans"
+	var flowers_ok := not volc and b.surface != "tarmac"
+	for i in range(0, b.count):
+		var p := b.pos[i]
+		var r := b.rights[i]
+		var f := b.dirs[i]
+		for side: float in [-1.0, 1.0]:
+			for t in per_side:
+				var off := hw + 0.5 + pow(_rng.randf(), 1.6) * 16.0
+				var q := p + r * side * off + f * _rng.randf_range(-1.0, 1.0)
+				if b.road_distance(q.x, q.z) < hw + 0.35:
+					continue
+				var y := b.terrain_height(q.x, q.z)
+				var sc := _rng.randf_range(0.7, 1.35)
+				var basis := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(sc, sc * _rng.randf_range(0.8, 1.3), sc))
+				var tint := _rng.randf_range(0.75, 1.15)
+				var col := Color(tint * _rng.randf_range(0.95, 1.15), tint, tint * 0.9)
+				if volc:
+					col = Color(0.75 * tint, 0.68 * tint, 0.5 * tint)
+				var type := "flowers" if flowers_ok and _rng.randf() < 0.12 else "grass"
+				_add_instance(type, Transform3D(basis, Vector3(q.x, y - 0.06, q.z)), col, 32.0)
 
 
 func _place_trees() -> void:
@@ -402,8 +526,9 @@ func _place_trees() -> void:
 				elif b.surface == "snow" and _rng.randf() < 0.5:
 					type = "pine2"
 				var basis := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(sc, sc * _rng.randf_range(0.9, 1.2), sc))
-				var tint := _rng.randf_range(0.8, 1.1)
-				_add_instance(type, Transform3D(basis, Vector3(q.x, y - 0.2, q.z)), Color(tint, tint, tint))
+				var tint := _rng.randf_range(0.78, 1.12)
+				var tc := Color(tint * _rng.randf_range(0.9, 1.1), tint, tint * _rng.randf_range(0.85, 1.05))
+				_add_instance(type, Transform3D(basis, Vector3(q.x, y - 0.2, q.z)), tc)
 				if d < 16.0:
 					var cs := CollisionShape3D.new()
 					var cyl := CylinderShape3D.new()

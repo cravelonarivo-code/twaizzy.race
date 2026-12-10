@@ -59,6 +59,58 @@ func add_tri(a: Vector3, b: Vector3, c: Vector3, center: Vector3, color: Color) 
 
 
 ## Boîte biseautée : base (y0, demi-largeur w0, z de za0 à zb0), sommet (y1, w1, za1..zb1).
+## Triangle avec normales et couleurs par sommet, sans réorientation
+## (face visible quand (c-a)x(b-a) va dans le sens des normales).
+func add_raw_tri(a: Vector3, b: Vector3, c: Vector3, na: Vector3, nb: Vector3, nc: Vector3, ca: Color, cb: Color, cc: Color) -> void:
+	var base := verts.size()
+	verts.append_array([a, b, c])
+	norms.append_array([na, nb, nc])
+	cols.append_array([ca, cb, cc])
+	idx.append_array([base, base + 1, base + 2])
+
+
+## Sapin stylisé : étages en étoile qui retombent (far = version simplifiée pour le lointain).
+func add_pine(xf: Transform3D, snowy := false, far := false) -> void:
+	var trunk := CylinderMesh.new()
+	trunk.top_radius = 0.12
+	trunk.bottom_radius = 0.2
+	trunk.height = 1.6
+	trunk.radial_segments = 5 if far else 6
+	trunk.rings = 1
+	add_primitive(trunk, xf * Transform3D(Basis(), Vector3(0, 0.8, 0)), Color(0.30, 0.21, 0.14))
+	var layers := 2 if far else 5
+	for i in layers:
+		var f := float(i) / float(layers - 1)
+		var y0 := lerpf(0.9, 4.6, f)
+		var h := lerpf(2.4, 1.6, f) if not far else lerpf(3.6, 2.6, f)
+		var r := lerpf(1.95, 0.75, f)
+		var c := Color(0.08, 0.21, 0.11).lerp(Color(0.15, 0.31, 0.15), f)
+		if snowy:
+			c = c.lerp(Color(0.88, 0.92, 0.96), 0.35 + 0.55 * f)
+		add_star_cone(xf, y0, h, r, 4 if far else 6, c, Color(0.05, 0.12, 0.07), f * 1.7)
+
+
+func add_star_cone(xf: Transform3D, y0: float, h: float, r: float, pts: int, col: Color, under: Color, rot: float) -> void:
+	var apex := xf * Vector3(0, y0 + h, 0)
+	var n := pts * 2
+	var ring: Array[Vector3] = []
+	for i in n:
+		var a := rot + TAU * float(i) / float(n)
+		var tip := i % 2 == 0
+		var rr := r if tip else r * 0.6
+		var yy := y0 - (0.18 * r if tip else 0.0)
+		ring.append(xf * Vector3(cos(a) * rr, yy, sin(a) * rr))
+	var inside := xf * Vector3(0, y0 + h * 0.25, 0)
+	var hub := xf * Vector3(0, y0 + h * 0.18, 0)
+	var above := xf * Vector3(0, y0 + h * 2.0, 0)
+	for i in n:
+		var p0 := ring[i]
+		var p1 := ring[(i + 1) % n]
+		var shade := 0.92 if i % 2 == 0 else 1.08
+		add_tri(p0, p1, apex, inside, Color(col.r * shade, col.g * shade, col.b * shade))
+		add_tri(p0, p1, hub, above, under)
+
+
 func add_tapered(y0: float, w0: float, za0: float, zb0: float, y1: float, w1: float, za1: float, zb1: float, color: Color, offset := Vector3.ZERO) -> void:
 	var p := [
 		Vector3(-w0, y0, za0), Vector3(w0, y0, za0), Vector3(w0, y0, zb0), Vector3(-w0, y0, zb0),

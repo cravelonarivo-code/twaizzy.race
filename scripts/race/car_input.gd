@@ -44,7 +44,7 @@ func update(dt: float) -> void:
 	if absf(key_steer) > 0.05:
 		target = key_steer
 		_smoothed = target
-	elif mode == "tilt" and has_tilt:
+	elif mode == "tilt" and has_tilt and touch_steer == 0.0:
 		tilt_raw = raw
 		var v := tilt_to_steer(raw)
 		_smoothed = lerpf(_smoothed, v, 1.0 - exp(-dt * 16.0))

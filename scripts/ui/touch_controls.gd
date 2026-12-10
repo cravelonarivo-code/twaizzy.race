@@ -6,6 +6,7 @@ extends Control
 var buttons: Array = []
 var input: CarInput
 var _mouse_btn := -1
+var force_buttons := false
 
 
 func _ready() -> void:
@@ -25,7 +26,7 @@ func _layout() -> void:
 	var right := s.x - m.z - pad
 	var bottom := s.y - m.w - pad
 	var left := m.x + pad
-	var steer_buttons := String(Game.settings["steer_mode"]) == "buttons"
+	var steer_buttons := String(Game.settings["steer_mode"]) == "buttons" or force_buttons
 	var old_touches := {}
 	for b in buttons:
 		old_touches[b["action"]] = b["touches"]
@@ -43,6 +44,10 @@ func _layout() -> void:
 		if old_touches.has(b["action"]):
 			b["touches"] = old_touches[b["action"]]
 	queue_redraw()
+
+
+func relayout() -> void:
+	_layout()
 
 
 func _add(action: String, text: String, rect: Rect2, color: Color) -> void:
@@ -138,24 +143,28 @@ func release_all() -> void:
 func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	for b in buttons:
-		var r: Rect2 = b["rect"]
+		var hit: Rect2 = b["rect"]
 		var c: Color = b["color"]
 		var down: bool = b["down"]
+		# Zone tactile large, mais dessin plus petit et discret au centre
+		var vs := Vector2(minf(hit.size.x * 0.82, 175.0), minf(hit.size.y * 0.78, 175.0))
+		var r := Rect2(hit.get_center() - vs * 0.5, vs)
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(c.r * 0.35, c.g * 0.35, c.b * 0.35, 0.7 if down else 0.38)
-		sb.border_color = Color(c.r, c.g, c.b, 0.95 if down else 0.6)
-		sb.set_border_width_all(4)
-		sb.set_corner_radius_all(26)
+		sb.bg_color = Color(c.r * 0.6, c.g * 0.6, c.b * 0.6, 0.55) if down else Color(0.04, 0.05, 0.07, 0.3)
+		sb.border_color = Color(c.r, c.g, c.b, 0.95 if down else 0.7)
+		sb.set_border_width_all(3)
+		sb.set_corner_radius_all(int(minf(vs.x, vs.y) * 0.32))
+		sb.anti_aliasing = true
 		draw_style_box(sb, r)
 		var txt := String(b["text"])
 		if txt == "<" or txt == ">":
 			var cx := r.position.x + r.size.x * 0.5
 			var cy := r.position.y + r.size.y * 0.5
 			var d := -1.0 if txt == "<" else 1.0
-			draw_colored_polygon(PackedVector2Array([Vector2(cx + d * 38, cy), Vector2(cx - d * 26, cy - 40), Vector2(cx - d * 26, cy + 40)]), Color(1, 1, 1, 0.9))
+			draw_colored_polygon(PackedVector2Array([Vector2(cx + d * 30, cy), Vector2(cx - d * 20, cy - 32), Vector2(cx - d * 20, cy + 32)]), Color(1, 1, 1, 0.85))
 			continue
 		var lines := txt.split("\n")
-		var fs := 30 if lines.size() == 1 else 24
+		var fs := 26 if lines.size() == 1 else 20
 		if String(b["text"]).length() <= 1:
 			fs = 56
 		var total_h := lines.size() * fs * 1.15
@@ -163,4 +172,4 @@ func _draw() -> void:
 			var w := font.get_string_size(lines[li], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 			var pos := Vector2(r.position.x + (r.size.x - w) * 0.5, r.position.y + (r.size.y - total_h) * 0.5 + fs * (li + 0.85) * 1.15)
 			draw_string_outline(font, pos, lines[li], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color(0, 0, 0, 0.6))
-			draw_string(font, pos, lines[li], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.95))
+			draw_string(font, pos, lines[li], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.9))
